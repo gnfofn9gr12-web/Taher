@@ -1,0 +1,6 @@
+{
+  "name": "الشيف الطاهر - المنيو الإلكتروني",
+  "description": "المنيو الإلكتروني الرسمي لمطعم الشيف الطاهر بالخارجة مع لوحة تحكم للمدير لتعديل الأسعار وإضافة أو حذف الأصناف وتغيير صورة الشيف.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

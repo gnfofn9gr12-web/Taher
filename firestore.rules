@@ -1,0 +1,349 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Reusable Primitives ----------
+    function isValidId(id) {
+      return id is string &&
+        id.size() > 0 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isPrimaryAdmin() {
+      return isVerified() && request.auth.token.email == 'gnfofn9gr12@gmail.com';
+    }
+
+    function isAdmin() {
+      return isPrimaryAdmin() ||
+        (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidPriceValue(prices, key) {
+      return !(key in prices) ||
+        (prices[key] is number && prices[key] >= 0 && prices[key] <= 50000);
+    }
+
+    function isValidPriceMap(prices) {
+      return prices is map &&
+        prices.size() <= 5 &&
+        prices.keys().hasOnly(['s', 'm', 'l', 'xl', 'single']) &&
+        isValidPriceValue(prices, 's') &&
+        isValidPriceValue(prices, 'm') &&
+        isValidPriceValue(prices, 'l') &&
+        isValidPriceValue(prices, 'xl') &&
+        isValidPriceValue(prices, 'single');
+    }
+
+    function isValidSizeLabels(labels) {
+      return labels is list &&
+        labels.size() >= 1 &&
+        labels.size() <= 4 &&
+        labels[0] is string &&
+        labels[0].size() >= 1 &&
+        labels[0].size() <= 20;
+    }
+
+    function isValidSizeKeys(keys) {
+      return keys is list &&
+        keys.size() >= 1 &&
+        keys.size() <= 4 &&
+        keys.hasOnly(['s', 'm', 'l', 'xl', 'single']);
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidSiteConfig(data) {
+      return data is map &&
+        data.keys().hasAll([
+          'restaurantName',
+          'slogan',
+          'deliveryPhone1',
+          'deliveryPhone2',
+          'complaintsPhone',
+          'address',
+          'chefNote',
+          'chefPhotoUrl',
+          'useUploadedPhoto',
+          'updatedAt',
+          'updatedBy'
+        ]) &&
+        data.keys().hasOnly([
+          'restaurantName',
+          'slogan',
+          'deliveryPhone1',
+          'deliveryPhone2',
+          'complaintsPhone',
+          'address',
+          'chefNote',
+          'chefPhotoUrl',
+          'useUploadedPhoto',
+          'updatedAt',
+          'updatedBy'
+        ]) &&
+        data.restaurantName is string && data.restaurantName.size() >= 1 && data.restaurantName.size() <= 80 &&
+        data.slogan is string && data.slogan.size() <= 120 &&
+        data.deliveryPhone1 is string && data.deliveryPhone1.size() <= 25 &&
+        data.deliveryPhone2 is string && data.deliveryPhone2.size() <= 25 &&
+        data.complaintsPhone is string && data.complaintsPhone.size() <= 25 &&
+        data.address is string && data.address.size() <= 200 &&
+        data.chefNote is string && data.chefNote.size() <= 160 &&
+        data.chefPhotoUrl is string && data.chefPhotoUrl.size() >= 1 && data.chefPhotoUrl.size() <= 1500 &&
+        data.chefPhotoUrl.matches('^(https://|/assets/).+$') &&
+        data.useUploadedPhoto is bool &&
+        data.updatedAt == request.time &&
+        data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidSiteMedia(data) {
+      return data is map &&
+        data.keys().hasAll(['dataUrl', 'mimeType', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['dataUrl', 'mimeType', 'updatedAt', 'updatedBy']) &&
+        data.dataUrl is string && data.dataUrl.size() >= 24 && data.dataUrl.size() <= 220000 &&
+        data.dataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,.+$') &&
+        data.mimeType is string && data.mimeType.size() <= 40 &&
+        data.mimeType in ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'] &&
+        data.updatedAt == request.time &&
+        data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidMenuCategory(data) {
+      return data is map &&
+        data.keys().hasAll([
+          'name',
+          'slug',
+          'description',
+          'sizeLabels',
+          'sizeKeys',
+          'sortOrder',
+          'imageKey',
+          'updatedAt',
+          'updatedBy'
+        ]) &&
+        data.keys().hasOnly([
+          'name',
+          'slug',
+          'description',
+          'sizeLabels',
+          'sizeKeys',
+          'sortOrder',
+          'imageKey',
+          'updatedAt',
+          'updatedBy'
+        ]) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.slug is string && isValidId(data.slug) && data.slug.size() <= 60 &&
+        data.description is string && data.description.size() <= 240 &&
+        isValidSizeLabels(data.sizeLabels) &&
+        isValidSizeKeys(data.sizeKeys) &&
+        data.sizeLabels.size() == data.sizeKeys.size() &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.imageKey is string && isValidId(data.imageKey) && data.imageKey.size() <= 40 &&
+        data.updatedAt == request.time &&
+        data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidMenuItem(data) {
+      return data is map &&
+        data.keys().hasAll([
+          'categoryId',
+          'name',
+          'description',
+          'prices',
+          'priceNote',
+          'available',
+          'featured',
+          'sortOrder',
+          'updatedAt',
+          'updatedBy'
+        ]) &&
+        data.keys().hasOnly([
+          'categoryId',
+          'name',
+          'description',
+          'prices',
+          'priceNote',
+          'available',
+          'featured',
+          'sortOrder',
+          'updatedAt',
+          'updatedBy'
+        ]) &&
+        data.categoryId is string && isValidId(data.categoryId) && data.categoryId.size() <= 80 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.description is string && data.description.size() <= 220 &&
+        isValidPriceMap(data.prices) &&
+        data.priceNote is string && data.priceNote.size() <= 60 &&
+        data.available is bool &&
+        data.featured is bool &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 10000 &&
+        data.updatedAt == request.time &&
+        data.updatedBy is string && data.updatedBy == request.auth.uid;
+    }
+
+    function isValidAdminUserCreate(data) {
+      return data is map &&
+        data.keys().hasAll(['email', 'role', 'createdAt', 'createdBy']) &&
+        data.keys().hasOnly(['email', 'role', 'createdAt', 'createdBy']) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.role == 'admin' &&
+        data.createdAt == request.time &&
+        data.createdBy is string && data.createdBy == request.auth.uid;
+    }
+
+    function isValidAdminUserUpdate(data) {
+      return data is map &&
+        data.keys().hasAll(['email', 'role', 'createdAt', 'createdBy']) &&
+        data.keys().hasOnly(['email', 'role', 'createdAt', 'createdBy']) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.role == 'admin' &&
+        data.createdBy is string && data.createdBy.size() <= 128;
+    }
+
+    // ---------- Public Menu & Branding Collections ----------
+    match /site_config/{configId} {
+      allow get: if isValidId(configId) && configId == 'branding';
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isValidId(configId) &&
+        configId == 'branding' &&
+        isValidSiteConfig(incoming()) &&
+        isAdmin();
+      allow update: if isValidSiteConfig(incoming()) &&
+        isSignedIn() &&
+        isValidId(configId) &&
+        configId == 'branding' &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'restaurantName',
+          'slogan',
+          'deliveryPhone1',
+          'deliveryPhone2',
+          'complaintsPhone',
+          'address',
+          'chefNote',
+          'chefPhotoUrl',
+          'useUploadedPhoto',
+          'updatedAt',
+          'updatedBy'
+        ]);
+      allow delete: if false;
+    }
+
+    match /site_media/{mediaId} {
+      allow get: if isValidId(mediaId) && mediaId == 'chef_photo';
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isValidId(mediaId) &&
+        mediaId == 'chef_photo' &&
+        isValidSiteMedia(incoming()) &&
+        isAdmin();
+      allow update: if isValidSiteMedia(incoming()) &&
+        isSignedIn() &&
+        isValidId(mediaId) &&
+        mediaId == 'chef_photo' &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'dataUrl',
+          'mimeType',
+          'updatedAt',
+          'updatedBy'
+        ]);
+      allow delete: if isSignedIn() &&
+        isValidId(mediaId) &&
+        mediaId == 'chef_photo' &&
+        isAdmin();
+    }
+
+    match /menu_categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if resource.data.sortOrder >= 0;
+      allow create: if isSignedIn() &&
+        isValidId(categoryId) &&
+        isValidMenuCategory(incoming()) &&
+        isAdmin();
+      allow update: if isValidMenuCategory(incoming()) &&
+        isSignedIn() &&
+        isValidId(categoryId) &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'slug',
+          'description',
+          'sizeLabels',
+          'sizeKeys',
+          'sortOrder',
+          'imageKey',
+          'updatedAt',
+          'updatedBy'
+        ]);
+      allow delete: if isSignedIn() &&
+        isValidId(categoryId) &&
+        isAdmin();
+    }
+
+    match /menu_items/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if resource.data.sortOrder >= 0;
+      allow create: if isSignedIn() &&
+        isValidId(itemId) &&
+        isValidMenuItem(incoming()) &&
+        isAdmin() &&
+        existsAfter(/databases/$(database)/documents/menu_categories/$(incoming().categoryId));
+      allow update: if isValidMenuItem(incoming()) &&
+        isSignedIn() &&
+        isValidId(itemId) &&
+        isAdmin() &&
+        existsAfter(/databases/$(database)/documents/menu_categories/$(incoming().categoryId)) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'categoryId',
+          'name',
+          'description',
+          'prices',
+          'priceNote',
+          'available',
+          'featured',
+          'sortOrder',
+          'updatedAt',
+          'updatedBy'
+        ]);
+      allow delete: if isSignedIn() &&
+        isValidId(itemId) &&
+        isAdmin();
+    }
+
+    // ---------- Admin Access Control ----------
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isPrimaryAdmin());
+      allow list: if isPrimaryAdmin();
+      allow create: if isPrimaryAdmin() && isValidId(uid) && isValidAdminUserCreate(incoming());
+      allow update: if isValidAdminUserUpdate(incoming()) &&
+        isPrimaryAdmin() &&
+        isValidId(uid) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role']);
+      allow delete: if isPrimaryAdmin() && isValidId(uid);
+    }
+  }
+}

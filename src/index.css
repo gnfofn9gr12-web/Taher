@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+@theme {
+  --color-crimson: #b81d18;
+  --color-crimson-dark: #941410;
+  --color-crimson-soft: #d3312b;
+  --color-cream: #faf5ea;
+  --color-cream-deep: #f2ead8;
+  --color-cream-card: #fffdf7;
+  --color-gold: #e8ad26;
+  --color-gold-dark: #c98f12;
+  --color-gold-soft: #fdf2d1;
+  --color-ink: #1e1b18;
+  --color-ink-muted: #5a524a;
+  --font-display: "Cairo", system-ui, -apple-system, sans-serif;
+  --font-body: "Tajawal", "Cairo", system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-body);
+    background-color: var(--color-cream);
+    color: var(--color-ink);
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  body {
+    background-color: var(--color-cream);
+    color: var(--color-ink);
+    margin: 0;
+    min-height: 100vh;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-dots {
+  flex: 1 1 auto;
+  min-width: 1rem;
+  border-bottom: 2px dotted rgba(30, 27, 24, 0.35);
+  transform: translateY(-4px);
+}
+
+/* Smooth horizontal scroll for category tabs without ugly scrollbars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
